@@ -1184,7 +1184,11 @@ code {
 }
 
 .writing-navigation[hidden],
-.hover-button[hidden] { display: none; }
+.hover-button[hidden],
+#studyMode[hidden] { display: none; }
+
+.review-sequence { margin-bottom: 12px; color: var(--muted); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.continuous-review-mode .segmented[role="tablist"] { grid-template-columns: 1fr; }
 
 .writing-files { display: grid; gap: 8px; }
 .writing-files-label { padding: 0 10px 8px; color: #c6d4dc; font-size: 13px; font-weight: 700; }
@@ -1288,9 +1292,9 @@ code {
 @media (max-width: 560px) {
   .review-chapters { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .review-chapter { font-size: 14px; }
-  .writing-mode .stats-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .writing-mode .stat { padding: 10px 8px; }
-  .writing-mode .stat strong { font-size: 22px; }
-  .writing-mode .stat span { font-size: 12px; }
+  .writing-mode .stats-strip, .continuous-review-mode .stats-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .writing-mode .stat, .continuous-review-mode .stat { padding: 10px 8px; }
+  .writing-mode .stat strong, .continuous-review-mode .stat strong { font-size: 22px; }
+  .writing-mode .stat span, .continuous-review-mode .stat span { font-size: 12px; }
   .writing-mode #yearTitle { font-size: 21px; }
 }

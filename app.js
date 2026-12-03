@@ -100,6 +100,7 @@ function init() {
 
   state.exams = [...window.EXAM_DATA.map(parseExam), ...(window.WRITING_DATA || [])];
   state.examById = new Map(state.exams.map((exam) => [exam.id, exam]));
+  if (isContinuousReview()) state.mode = "review";
   state.activeExamId =
     localStorage.getItem(activeFileStorageKey()) || availableExams()[0]?.id || "";
 
@@ -118,6 +119,7 @@ function bindEvents() {
   });
 
   els.studyMode.addEventListener("click", () => {
+    if (isContinuousReview()) return;
     state.mode = "study";
     state.writingRevealedAnswers.clear();
     render();
@@ -242,6 +244,11 @@ function bindEvents() {
   });
 
   els.yearList.addEventListener("click", (event) => {
+    if (event.target.closest("[data-action='continuous-start']")) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      if (mobileNavMedia.matches) setMobileNavOpen(false);
+      return;
+    }
     const groupButton = event.target.closest("[data-course-toggle]");
     if (groupButton) {
       toggleCourseGroup(groupButton.dataset.courseToggle);
@@ -649,7 +656,8 @@ function switchReviewChapter(chapter) {
     const remembered = localStorage.getItem(activeFileStorageKey());
     state.activeExamId = availableExams().find((exam) => exam.id === remembered)?.id || availableExams()[0]?.id || "";
   }
-  if (!itemsForChapter(next).length) state.mode = "study";
+  if (isContinuousReview()) state.mode = "review";
+  else if (!itemsForChapter(next).length) state.mode = "study";
   render();
 }
 
@@ -664,6 +672,13 @@ function renderReviewChapters() {
 }
 
 function renderYearList() {
+  if (isContinuousReview()) {
+    els.yearList.innerHTML = `<div class="writing-files"><div class="writing-files-label">连续复习</div>
+      <button class="year-button is-active" type="button" data-action="continuous-start" aria-current="page">
+        <strong>全部内容</strong><span>${itemsForChapter(4).length}</span>
+      </button></div>`;
+    return;
+  }
   if (state.reviewChapter === 5) {
     els.yearList.innerHTML = `<div class="writing-files"><div class="writing-files-label">结构重塑</div>${availableExams().map((exam) => `
       <button class="year-button writing-file${exam.id === state.activeExamId ? " is-active" : ""}" type="button" data-exam-id="${exam.id}" title="${escapeHtml(exam.filename)}">
@@ -741,9 +756,12 @@ function groupedExams() {
 function renderChrome() {
   const exam = getActiveExam();
   const writing = isWritingExam(exam) && state.reviewChapter === 5;
-  els.yearTitle.textContent = exam?.title || "英语真题";
-  els.modeLabel.textContent = `篇章 ${state.reviewChapter} · ${writing ? "结构重塑 · " : ""}${state.mode === "study" ? (writing ? "正文" : "真题训练") : "复习库"}`;
+  const continuous = isContinuousReview();
+  els.yearTitle.textContent = continuous ? "全部复习句子" : exam?.title || "英语真题";
+  els.modeLabel.textContent = continuous ? "篇章 4 · 连续复习" : `篇章 ${state.reviewChapter} · ${writing ? "结构重塑 · " : ""}${state.mode === "study" ? (writing ? "正文" : "真题训练") : "复习库"}`;
   els.studyMode.textContent = writing ? "正文" : "训练";
+  els.studyMode.hidden = continuous;
+  document.body.classList.toggle("continuous-review-mode", continuous);
   document.body.classList.toggle("writing-mode", writing);
   els.writingNavigation.hidden = !writing;
   els.studyMode.classList.toggle("is-active", state.mode === "study");
@@ -770,7 +788,7 @@ function renderReviewRounds() {
   const exam = getActiveExam();
   els.reviewRoundButtons.forEach((button) => {
     const round = normalizeReviewRound(button.dataset.reviewRound);
-    const count = savedItemsForExam(exam.id).filter(
+    const count = (isContinuousReview() ? itemsForChapter(4) : savedItemsForExam(exam.id)).filter(
       (item) => reviewRoundOf(item) >= round
     ).length;
     button.classList.toggle("is-active", round === state.reviewRound);
@@ -809,6 +827,13 @@ function renderSyncPanel() {
 function renderStats() {
   const exam = getActiveExam();
   if (!exam) return;
+  if (isContinuousReview()) {
+    const cards = continuousReviewCards();
+    const totalCards = continuousReviewCards(1);
+    const terms = cards.reduce((sum, card) => sum + card.terms.length, 0);
+    els.statsStrip.innerHTML = `<div class="stat"><strong>${totalCards.length}</strong><span>总句子</span></div><div class="stat"><strong>${cards.length}</strong><span>本轮句子</span></div><div class="stat"><strong>${terms}</strong><span>本轮词条</span></div>`;
+    return;
+  }
   const reviewItems = savedItemsForExam(exam.id);
   if (isWritingExam(exam)) {
     const selected = reviewItems.filter((item) => state.mode !== "review" || reviewRoundOf(item) >= state.reviewRound).length;
@@ -836,6 +861,16 @@ function renderContent() {
   state.hoveredTermRow = null;
   state.hoveredEnglishCell = null;
   clearHoveredAnnotation();
+
+  if (isContinuousReview()) {
+    const cards = filterCards(continuousReviewCards());
+    els.content.innerHTML = cards.length
+      ? cards.map((card, index) => isClozeExam(state.examById.get(card.examId))
+        ? renderClozeTable([card])
+        : renderReviewCard(card, { number: index + 1, total: cards.length })).join("")
+      : `<div class="empty">${state.query ? "没有匹配内容。" : `第 ${state.reviewRound} 轮还没有内容。`}</div>`;
+    return;
+  }
 
   if (isWritingExam(exam) && state.reviewChapter === 5) {
     renderWritingContent(exam);
@@ -898,13 +933,21 @@ function toggleWritingAnswer(key) {
   restoreHoveredTermRow(hovered);
 }
 
-function reviewCardsForExam(exam) {
+function isContinuousReview() {
+  return state.reviewChapter === 4;
+}
+
+function continuousReviewCards(round = state.reviewRound) {
+  return availableExams().flatMap((exam) => reviewCardsForExam(exam, round));
+}
+
+function reviewCardsForExam(exam, round = state.reviewRound) {
   return exam.cards
     .filter((card) => card.type === "card")
     .map((card) => ({
       ...card,
       terms: card.terms.filter((term) =>
-        isInReviewRound(exam.id, storageCardId(card), term.id, state.reviewRound)
+        isInReviewRound(exam.id, storageCardId(card), term.id, round)
       ),
     }))
     .filter((card) => card.terms.length > 0);
@@ -934,10 +977,11 @@ function renderStudyCard(card) {
   `;
 }
 
-function renderReviewCard(card) {
+function renderReviewCard(card, sequence = null) {
   return `
     <article class="card review-card" data-card-id="${card.id}">
       <div class="card-inner">
+        ${sequence ? `<div class="review-sequence" aria-label="第 ${sequence.number} 句，共 ${sequence.total} 句">${sequence.number} / ${sequence.total}</div>` : ""}
         ${renderSentence(card, card.terms)}
         ${renderTranslation(card)}
         ${renderTermList(card, card.terms, "review")}
