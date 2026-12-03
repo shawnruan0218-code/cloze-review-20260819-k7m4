@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { appFixture, baseKey, oldItem, plain } from "./app-fixture.mjs";
 
-function continuousFixture({ touch = false } = {}) {
+function continuousFixture({ touch = false, chapter = 4 } = {}) {
   const fixture = appFixture({ touch });
   const { app } = fixture;
   const extra = {
@@ -25,14 +25,14 @@ function continuousFixture({ touch = false } = {}) {
   const selections = [["year-test", "card-test", "term-0", 1], ["other-year", "card-test", "term-0", 2],
     ["other-year", "card-test", "term-1", 1], ["other-year", "card-2", "term-0", 1]];
   for (const [examId, cardId, termId, reviewRound] of selections) {
-    app.state.library[app.makeKey(examId, cardId, termId, 4)] = {
-      examId, cardId, termId, reviewRound, reviewChapter: 4, addedAt: "2026-12-03T00:00:00.000Z",
+    app.state.library[app.makeKey(examId, cardId, termId, chapter)] = {
+      examId, cardId, termId, reviewRound, reviewChapter: chapter, addedAt: "2026-12-03T00:00:00.000Z",
     };
   }
   app.state.library[app.makeKey("year-test", "card-test", "term-0", 2)] = {
     ...oldItem, reviewChapter: 2, reviewRound: 2,
   };
-  app.switchReviewChapter(4);
+  app.switchReviewChapter(chapter);
   return fixture;
 }
 
@@ -107,4 +107,42 @@ test("empty chapter four remains in continuous review instead of revealing the f
   assert.equal(app.state.mode, "review");
   assert.equal(app.continuousReviewCards().length, 0);
   assert.doesNotMatch(nodes.get("#content").innerHTML, /An |start-selection/);
+});
+
+test("chapter three round one lists all copied items across years and stays independent of chapter four", () => {
+  const { app, nodes } = continuousFixture({ chapter: 3 });
+  assert.equal(app.state.mode, "review");
+  assert.equal(app.state.reviewRound, 1);
+  assert.equal(app.continuousReviewCards().length, 3);
+  assert.match(nodes.get("#modeLabel").textContent, /篇章 3 · 连续复习/);
+  assert.match(nodes.get("#statsStrip").innerHTML, /<strong>3<\/strong><span>总句子/);
+  assert.match(nodes.get("#yearList").innerHTML, /全部内容<\/strong><span>4/);
+  assert.doesNotMatch(nodes.get("#yearList").innerHTML, /data-exam-id/);
+  assert.match(nodes.get("#content").innerHTML, /3 \/ 3/);
+  app.switchReviewChapter(4);
+  assert.equal(app.continuousReviewCards().length, 0);
+  assert.equal(app.itemsForChapter(3).length, 4);
+  assert.match(nodes.get("#yearList").innerHTML, /全部内容<\/strong><span>0/);
+  app.switchReviewChapter(3);
+  assert.equal(app.continuousReviewCards().length, 3);
+  assert.equal(app.itemsForChapter(2).length, 1);
+});
+
+test("signed-out continuous review has a working login entry instead of suggesting data loss", () => {
+  const { app, context, nodes } = appFixture();
+  app.state.syncConfigured = true;
+  let loginCalls = 0;
+  context.window.ClozeCloudSync.login = () => { loginCalls += 1; };
+  app.bindEvents();
+  app.switchReviewChapter(3);
+  assert.match(nodes.get("#content").innerHTML, /云同步未登录/);
+  assert.match(nodes.get("#content").innerHTML, /data-action="sign-in-sync"/);
+  assert.doesNotMatch(nodes.get("#content").innerHTML, /还没有内容|start-selection/);
+  nodes.get("#content").listeners.click({ target: {
+    closest: (selector) => selector === "[data-action='sign-in-sync']" ? {} : null,
+  } });
+  assert.equal(loginCalls, 1);
+  app.state.authSession = { token: "test" };
+  app.renderContent();
+  assert.doesNotMatch(nodes.get("#content").innerHTML, /sign-in-sync/);
 });

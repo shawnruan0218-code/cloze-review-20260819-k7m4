@@ -41,7 +41,7 @@ test("switching chapters clears answer and search state and keeps per-chapter ro
   app.state.mode = "review";
   const before = JSON.stringify(app.state.library);
   app.switchReviewChapter(3);
-  assert.equal(app.state.mode, "study");
+  assert.equal(app.state.mode, "review");
   assert.equal(app.state.showAnswers, false);
   assert.equal(app.state.revealedTermKeys.size, 0);
   assert.equal(app.state.query, "");

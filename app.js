@@ -267,6 +267,10 @@ function bindEvents() {
   });
 
   els.content.addEventListener("click", (event) => {
+    if (event.target.closest("[data-action='sign-in-sync']")) {
+      signIn();
+      return;
+    }
     const writingAnswer = event.target.closest("[data-action='toggle-writing-answer']");
     if (writingAnswer) {
       toggleWritingAnswer(writingAnswer.dataset.answerKey);
@@ -675,7 +679,7 @@ function renderYearList() {
   if (isContinuousReview()) {
     els.yearList.innerHTML = `<div class="writing-files"><div class="writing-files-label">连续复习</div>
       <button class="year-button is-active" type="button" data-action="continuous-start" aria-current="page">
-        <strong>全部内容</strong><span>${itemsForChapter(4).length}</span>
+        <strong>全部内容</strong><span>${itemsForChapter(state.reviewChapter).length}</span>
       </button></div>`;
     return;
   }
@@ -758,7 +762,7 @@ function renderChrome() {
   const writing = isWritingExam(exam) && state.reviewChapter === 5;
   const continuous = isContinuousReview();
   els.yearTitle.textContent = continuous ? "全部复习句子" : exam?.title || "英语真题";
-  els.modeLabel.textContent = continuous ? "篇章 4 · 连续复习" : `篇章 ${state.reviewChapter} · ${writing ? "结构重塑 · " : ""}${state.mode === "study" ? (writing ? "正文" : "真题训练") : "复习库"}`;
+  els.modeLabel.textContent = continuous ? `篇章 ${state.reviewChapter} · 连续复习` : `篇章 ${state.reviewChapter} · ${writing ? "结构重塑 · " : ""}${state.mode === "study" ? (writing ? "正文" : "真题训练") : "复习库"}`;
   els.studyMode.textContent = writing ? "正文" : "训练";
   els.studyMode.hidden = continuous;
   document.body.classList.toggle("continuous-review-mode", continuous);
@@ -788,7 +792,7 @@ function renderReviewRounds() {
   const exam = getActiveExam();
   els.reviewRoundButtons.forEach((button) => {
     const round = normalizeReviewRound(button.dataset.reviewRound);
-    const count = (isContinuousReview() ? itemsForChapter(4) : savedItemsForExam(exam.id)).filter(
+    const count = (isContinuousReview() ? itemsForChapter(state.reviewChapter) : savedItemsForExam(exam.id)).filter(
       (item) => reviewRoundOf(item) >= round
     ).length;
     button.classList.toggle("is-active", round === state.reviewRound);
@@ -864,10 +868,14 @@ function renderContent() {
 
   if (isContinuousReview()) {
     const cards = filterCards(continuousReviewCards());
+    const needsLogin = !state.query && !itemsForChapter(state.reviewChapter).length
+      && state.syncConfigured && !state.authSession?.token;
     els.content.innerHTML = cards.length
       ? cards.map((card, index) => isClozeExam(state.examById.get(card.examId))
         ? renderClozeTable([card])
         : renderReviewCard(card, { number: index + 1, total: cards.length })).join("")
+      : needsLogin
+      ? `<div class="empty"><p>云同步未登录</p><button class="segment" type="button" data-action="sign-in-sync">GitHub 登录</button></div>`
       : `<div class="empty">${state.query ? "没有匹配内容。" : `第 ${state.reviewRound} 轮还没有内容。`}</div>`;
     return;
   }
@@ -934,7 +942,7 @@ function toggleWritingAnswer(key) {
 }
 
 function isContinuousReview() {
-  return state.reviewChapter === 4;
+  return state.reviewChapter === 3 || state.reviewChapter === 4;
 }
 
 function continuousReviewCards(round = state.reviewRound) {
